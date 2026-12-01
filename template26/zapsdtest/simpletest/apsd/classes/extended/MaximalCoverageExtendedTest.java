@@ -512,4 +512,175 @@ public class MaximalCoverageExtendedTest {
     assertThrows(ArithmeticException.class, mn::GetNIncrement);
     assertThrows(ArithmeticException.class, mn::GetLongNIncrement);
   }
+
+  /* ====================================================================== */
+  /* 7. Contratti avanzati: stabilita, wrap-around, iteratori, backing      */
+  /* ====================================================================== */
+
+  static final class KeyTag implements Comparable<KeyTag> {
+    final int key;
+    final String tag;
+
+    KeyTag(int key, String tag) {
+      this.key = key;
+      this.tag = tag;
+    }
+
+    @Override
+    public int compareTo(KeyTag other) {
+      return Integer.compare(this.key, other.key);
+    }
+
+    @Override
+    public boolean equals(Object obj) {
+      if (this == obj) return true;
+      if (!(obj instanceof KeyTag other)) return false;
+      return key == other.key && Objects.equals(tag, other.tag);
+    }
+
+    @Override
+    public int hashCode() {
+      return Objects.hash(key, tag);
+    }
+  }
+
+  @Test
+  void sortedChainsInsertIsStableForEqualKeys() {
+    for (SortedChain<?, KeyTag> chain : List.<SortedChain<?, KeyTag>>of(
+        new VSortedChain<KeyTag>(), new LLSortedChain<KeyTag>())) {
+      KeyTag a = new KeyTag(2, "a");
+      KeyTag b = new KeyTag(2, "b");
+      KeyTag c = new KeyTag(2, "c");
+      KeyTag low = new KeyTag(1, "low");
+      KeyTag high = new KeyTag(3, "high");
+
+      assertTrue(chain.Insert(high));
+      assertTrue(chain.Insert(a));
+      assertTrue(chain.Insert(low));
+      assertTrue(chain.Insert(b));
+      assertTrue(chain.Insert(c));
+
+      assertEquals(list(low, a, b, c, high), toList(chain));
+      assertFalse(chain.InsertIfAbsent(new KeyTag(2, "d")));
+      assertEquals(N(1), chain.Search(new KeyTag(2, "probe")));
+      assertTrue(chain.Remove(new KeyTag(2, "probe")));
+      assertEquals(list(low, b, c, high), toList(chain));
+    }
+  }
+
+  @Test
+  void circularVectorsSwapGetNSetWithNullAndHeterogeneousConstructors() {
+    CircularVector<Integer> cv = new CircularVector<>(N(4));
+    for (int i = 0; i < 4; i++) cv.SetAt(i + 1, N(i));
+    cv.ShiftLeft(N(0), N(3)); // start = 3
+    cv.SetAt(2, N(1));
+    cv.SetAt(3, N(2));
+    cv.SetAt(4, N(3));
+    assertEquals(list(4, 2, 3, 4), toList(cv));
+
+    assertEquals(2, cv.GetNSetAt(null, N(1)));
+    assertEquals(4, cv.GetNSetFirst(null));
+    assertEquals(4, cv.GetNSetLast(10));
+    assertEquals(list(null, null, 3, 10), toList(cv));
+    cv.Swap(N(0), N(2));
+    assertEquals(list(3, null, null, 10), toList(cv));
+    assertThrows(IndexOutOfBoundsException.class, () -> cv.Swap(N(0), N(4)));
+    assertThrows(IndexOutOfBoundsException.class, () -> cv.Swap(null, N(0)));
+    assertEquals(list(3, null, null, 10), toList(cv));
+
+    DynCircularVector<Integer> dcv = new DynCircularVector<>();
+    for (int i = 1; i <= 5; i++) dcv.InsertLast(i);
+    assertEquals(1, dcv.FirstNRemove());
+    assertEquals(2, dcv.FirstNRemove());
+    dcv.InsertLast(6);
+    assertEquals(list(3, 4, 5, 6), toList(dcv));
+    dcv.Swap(N(0), N(3));
+    assertEquals(6, dcv.GetNSetFirst(null));
+    assertNull(dcv.GetNSetFirst(9));
+    assertEquals(list(9, 4, 5, 3), toList(dcv));
+
+    // Costruttori da TraversableContainer eterogenei (LLList, WOrderedSet, vuoto)
+    LLList<Integer> src = new LLList<>();
+    src.Insert(7); src.Insert(8); src.Insert(9);
+    WOrderedSet<Integer> oset = new WOrderedSet<>(src);
+    assertEquals(list(7, 8, 9), toList(new CircularVector<>(src)));
+    assertEquals(list(7, 8, 9), toList(new DynCircularVector<>(oset)));
+    assertTrue(new CircularVector<>(new LLList<Integer>()).IsEmpty());
+    assertTrue(new DynCircularVector<>(new LLList<Integer>()).IsEmpty());
+  }
+
+  @Test
+  void iteratorPositionAfterEarlyForEachStopAndReset() {
+    LLList<Integer> src = new LLList<>();
+    for (int i = 1; i <= 5; i++) src.InsertLast(i);
+
+    for (var seq : List.<apsd.interfaces.containers.sequences.Sequence<?, Integer>>of(
+        new Vector<>(src), new CircularVector<>(src), new DynCircularVector<>(src),
+        new VList<>(src), new LLList<>(src), new VSortedChain<>(src), new LLSortedChain<>(src))) {
+      var fit = seq.FIterator();
+      assertTrue(fit.ForEachForward(x -> x == 3));
+      assertTrue(fit.IsValid());
+      assertEquals(4, fit.GetCurrent());
+      assertEquals(4, fit.DataNNext());
+      assertEquals(5, fit.DataNNext());
+      assertFalse(fit.IsValid());
+      fit.Reset();
+      assertEquals(1, fit.GetCurrent());
+
+      var bit = seq.BIterator();
+      assertTrue(bit.ForEachBackward(x -> x == 3));
+      assertTrue(bit.IsValid());
+      assertEquals(2, bit.GetCurrent());
+      assertEquals(2, bit.DataNPrev());
+      assertEquals(1, bit.DataNPrev());
+      assertFalse(bit.IsValid());
+      bit.Reset();
+      assertEquals(5, bit.GetCurrent());
+    }
+  }
+
+  @Test
+  void setIsEqualAsTraversableContainerChecksMultiplicities() {
+    WSet<Integer> s1 = new WSet<>();
+    s1.Insert(1); s1.Insert(2);
+    WSet<Integer> s2 = new WSet<>(new LLList<>(), new VList<>());
+    s2.Insert(2); s2.Insert(1);
+    WOrderedSet<Integer> os = new WOrderedSet<>();
+    os.Insert(2); os.Insert(1);
+
+    VList<Integer> sameMultiset = new VList<>();
+    sameMultiset.Insert(2); sameMultiset.Insert(1);
+    VList<Integer> dup = new VList<>();
+    dup.Insert(1); dup.Insert(1); dup.Insert(2);
+    VList<Integer> sameSizeDiffElem = new VList<>();
+    sameSizeDiffElem.Insert(1); sameSizeDiffElem.Insert(1);
+
+    assertTrue(s1.IsEqual((TraversableContainer<?, Integer>) sameMultiset));
+    assertTrue(s2.IsEqual((TraversableContainer<?, Integer>) sameMultiset));
+    assertTrue(os.IsEqual((TraversableContainer<?, Integer>) sameMultiset));
+    assertFalse(s1.IsEqual((TraversableContainer<?, Integer>) dup));
+    assertFalse(s1.IsEqual((TraversableContainer<?, Integer>) sameSizeDiffElem));
+    assertFalse(os.IsEqual((TraversableContainer<?, Integer>) sameSizeDiffElem));
+  }
+
+  @Test
+  void deqsWrapExistingLLListBidirectionally() {
+    LLList<Integer> stackBacking = new LLList<>();
+    stackBacking.InsertLast(10);
+    stackBacking.InsertLast(20);
+    WStack<Integer> stk = new WStack<>(stackBacking);
+    stk.Push(5);
+    assertEquals(list(5, 10, 20), toList(stackBacking));
+    assertEquals(5, stk.TopNPop());
+    assertEquals(list(10, 20), toList(stackBacking));
+
+    LLList<Integer> queueBacking = new LLList<>();
+    queueBacking.InsertLast(10);
+    queueBacking.InsertLast(20);
+    WQueue<Integer> que = new WQueue<>(queueBacking);
+    que.Enqueue(30);
+    assertEquals(list(10, 20, 30), toList(queueBacking));
+    assertEquals(10, que.HeadNDequeue());
+    assertEquals(list(20, 30), toList(queueBacking));
+  }
 }
