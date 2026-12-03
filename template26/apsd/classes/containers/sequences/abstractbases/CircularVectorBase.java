@@ -95,9 +95,9 @@ abstract public class CircularVectorBase<T extends CircularVectorBase<T, Data>, 
       super.ShiftRight(pos, num);
       return;
     }
-    for (long i = size - n; i < size; i++) arr[PhysicalIndex(i)] = null;
-    start = ((start - n) % arr.length + arr.length) % arr.length;
     for (long i = 0; i < n; i++) arr[PhysicalIndex(i)] = null;
+    start = (start + n) % arr.length;
+    for (long i = size - n; i < size; i++) arr[PhysicalIndex(i)] = null;
   }
 
 }
